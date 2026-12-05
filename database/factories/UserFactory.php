@@ -24,6 +24,7 @@ class UserFactory extends Factory
     public function definition(): array
     {
         return [
+            'admin_id' => sprintf('ADM-%s-%s', fake()->unique()->numerify('####'), strtoupper(fake()->randomLetter())),
             'name' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),
             'email_verified_at' => now(),

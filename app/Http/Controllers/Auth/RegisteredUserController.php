@@ -37,6 +37,7 @@ class RegisteredUserController extends Controller
         ]);
 
         $user = User::create([
+            'admin_id' => $request->input('admin_id') ?: sprintf('ADM-%04d-A', random_int(1000, 9999)),
             'name' => $request->name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
