@@ -14,6 +14,10 @@ export const email = (message: string): ValidationRule<string> => {
     return (value) => (emailPattern.test(value.trim()) ? null : message);
 };
 
+export const pattern = (regex: RegExp, message: string): ValidationRule<string> => {
+    return (value) => (regex.test(value.trim()) ? null : message);
+};
+
 export const minLength = (min: number, message: string): ValidationRule<string> => {
     return (value) => (value.length >= min ? null : message);
 };

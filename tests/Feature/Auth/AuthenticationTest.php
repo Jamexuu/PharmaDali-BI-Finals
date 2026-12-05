@@ -17,25 +17,42 @@ class AuthenticationTest extends TestCase
         $response->assertStatus(200);
     }
 
-    public function test_users_can_authenticate_using_the_login_screen()
+    public function test_users_can_authenticate_using_admin_id_format()
     {
-        $user = User::factory()->create();
+        $user = User::factory()->create([
+            'admin_id' => 'ADM-0001-A',
+        ]);
 
         $response = $this->post('/login', [
-            'email' => $user->email,
+            'admin_id' => 'adm-0001-a',
             'password' => 'password',
         ]);
 
         $this->assertAuthenticated();
-        $response->assertRedirect(route('dashboard', absolute: false));
+        $response->assertRedirect(route('pos', absolute: false));
+    }
+
+    public function test_users_can_not_authenticate_with_invalid_admin_id_format()
+    {
+        $user = User::factory()->create();
+
+        $response = $this->post('/login', [
+            'admin_id' => $user->email,
+            'password' => 'password',
+        ]);
+
+        $this->assertGuest();
+        $response->assertSessionHasErrors('admin_id');
     }
 
     public function test_users_can_not_authenticate_with_invalid_password()
     {
-        $user = User::factory()->create();
+        $user = User::factory()->create([
+            'admin_id' => 'ADM-0001-A',
+        ]);
 
         $this->post('/login', [
-            'email' => $user->email,
+            'admin_id' => $user->admin_id,
             'password' => 'wrong-password',
         ]);
 

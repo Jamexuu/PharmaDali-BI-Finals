@@ -1,8 +1,10 @@
+import type { PageProps } from '@inertiajs/core';
+
 export interface Auth {
     user: User | null;
 }
 
-export interface SharedData {
+export interface SharedData extends PageProps {
     name: string;
     auth: Auth;
     ziggy: {
@@ -16,6 +18,7 @@ export interface SharedData {
 
 export interface User {
     id: number;
+    admin_id: string;
     name: string;
     email: string;
     avatar?: string;
