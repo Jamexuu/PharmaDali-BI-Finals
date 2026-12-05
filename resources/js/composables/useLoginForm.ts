@@ -12,17 +12,17 @@ export function useLoginForm(options: UseLoginFormOptions = {}) {
     const hasSubmitted = ref(false);
 
     const form = useForm({
-        email: '',
+        admin_id: '',
         password: '',
     });
 
     const touched = reactive<Record<LoginField, boolean>>({
-        email: false,
+        admin_id: false,
         password: false,
     });
 
     const clientErrors = reactive<Record<LoginField, string>>({
-        email: '',
+        admin_id: '',
         password: '',
     });
 
@@ -33,19 +33,19 @@ export function useLoginForm(options: UseLoginFormOptions = {}) {
     };
 
     const authError = computed(() => {
-        if (clientErrors.email) {
+        if (clientErrors.admin_id) {
             return '';
         }
 
-        return isAuthServerError(form.errors.email) ? (form.errors.email ?? '') : '';
+        return isAuthServerError(form.errors.admin_id) ? (form.errors.admin_id ?? '') : '';
     });
 
-    const emailError = computed(() => {
-        if (clientErrors.email) {
-            return clientErrors.email;
+    const adminIdError = computed(() => {
+        if (clientErrors.admin_id) {
+            return clientErrors.admin_id;
         }
 
-        return isAuthServerError(form.errors.email) ? '' : (form.errors.email ?? '');
+        return isAuthServerError(form.errors.admin_id) ? '' : (form.errors.admin_id ?? '');
     });
 
     const passwordError = computed(() => clientErrors.password || form.errors.password || '');
@@ -61,7 +61,7 @@ export function useLoginForm(options: UseLoginFormOptions = {}) {
         }
 
         if (field === 'password' && authError.value) {
-            form.clearErrors('email');
+            form.clearErrors('admin_id');
         }
 
         if (touched[field] || hasSubmitted.value) {
@@ -69,31 +69,40 @@ export function useLoginForm(options: UseLoginFormOptions = {}) {
         }
     };
 
-    const submit = () => {
+    const validate = (): boolean => {
         hasSubmitted.value = true;
-        touched.email = true;
+        touched.admin_id = true;
         touched.password = true;
 
-        const emailValidationError = validateField('email');
+        const adminIdValidationError = validateField('admin_id');
         const passwordValidationError = validateField('password');
 
-        if (emailValidationError) {
-            options.onValidationFailed?.('email');
-            return;
+        if (adminIdValidationError) {
+            options.onValidationFailed?.('admin_id');
+            return false;
         }
 
         if (passwordValidationError) {
             options.onValidationFailed?.('password');
-            return;
+            return false;
         }
 
-        form.email = form.email.trim();
+        form.admin_id = form.admin_id.trim().toUpperCase();
+        return true;
+    };
+
+    const submit = (onComplete?: () => void) => {
+        if (!validate()) {
+            onComplete?.();
+            return;
+        }
 
         form.post(route('login'), {
             onFinish: () => {
                 form.reset('password');
                 touched.password = false;
                 hasSubmitted.value = false;
+                onComplete?.();
             },
         });
     };
@@ -101,10 +110,11 @@ export function useLoginForm(options: UseLoginFormOptions = {}) {
     return {
         form,
         authError,
-        emailError,
+        adminIdError,
         passwordError,
         handleBlur,
         handleInput,
+        validate,
         submit,
     };
 }
