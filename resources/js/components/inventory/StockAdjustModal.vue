@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import FormFieldError from '@/components/auth/FormFieldError.vue';
+import CustomDropdown, { type DropdownOption } from '@/components/common/CustomDropdown.vue';
 import type { MedicineProduct } from '@/types/pos';
 import { useForm } from '@inertiajs/vue3';
 import { ArrowDownCircle, ArrowUpCircle, X } from 'lucide-vue-next';
@@ -16,6 +17,28 @@ const emit = defineEmits<{
 
 const batches = computed(() => props.medicine.batches ?? []);
 const stockInMode = ref<'new' | 'existing'>(batches.value.length > 0 ? 'new' : 'new');
+
+const existingBatchOptions = computed<DropdownOption<string>[]>(() =>
+    batches.value.map((batch) => ({
+        value: String(batch.id),
+        label: batch.batchNumber,
+        description: `Exp: ${batch.expiryDate} · ${batch.quantity} ${props.medicine.unit}s`,
+    })),
+);
+
+const stockOutBatchOptions = computed<DropdownOption<string>[]>(() => [
+    {
+        value: 'fefo',
+        label: 'Auto FEFO',
+        description: 'Deduct from soonest-expiring batch first',
+    },
+    ...batches.value.map((batch) => ({
+        value: String(batch.id),
+        label: batch.batchNumber,
+        description: `Exp: ${batch.expiryDate} · ${batch.quantity} ${props.medicine.unit}s`,
+        disabled: batch.quantity === 0,
+    })),
+]);
 
 const nextBatchSuggestion = () => {
     const count = batches.value.length + 1;
@@ -199,15 +222,14 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown));
 
                     <div v-if="stockInMode === 'existing' && batches.length > 0">
                         <label for="stock-in-batch" class="mb-1.5 block text-[12px] font-medium text-[#444444]">Select Batch</label>
-                        <select
+                        <CustomDropdown
                             id="stock-in-batch"
                             v-model="form.batch_id"
-                            class="h-[42px] w-full rounded-[8px] border-0 bg-[#EEEEEE] px-3.5 text-[13px] text-[#444444] focus:outline-none focus:ring-2 focus:ring-[#5AACDB]/40"
-                        >
-                            <option v-for="batch in batches" :key="batch.id" :value="String(batch.id)">
-                                {{ batch.batchNumber }} &mdash; Exp: {{ batch.expiryDate }} ({{ batch.quantity }} {{ medicine.unit }}s)
-                            </option>
-                        </select>
+                            :options="existingBatchOptions"
+                            aria-label="Select Batch"
+                            size="lg"
+                            full-width
+                        />
                     </div>
 
                     <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -239,16 +261,14 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown));
                 <template v-else>
                     <div>
                         <label for="stock-out-batch" class="mb-1.5 block text-[12px] font-medium text-[#444444]">Deduct From</label>
-                        <select
+                        <CustomDropdown
                             id="stock-out-batch"
                             v-model="form.out_batch_id"
-                            class="h-[42px] w-full rounded-[8px] border-0 bg-[#EEEEEE] px-3.5 text-[13px] text-[#444444] focus:outline-none focus:ring-2 focus:ring-[#5AACDB]/40"
-                        >
-                            <option value="fefo">Auto FEFO (Soonest Expiry First)</option>
-                            <option v-for="batch in batches" :key="batch.id" :value="String(batch.id)" :disabled="batch.quantity === 0">
-                                {{ batch.batchNumber }} &mdash; Exp: {{ batch.expiryDate }} ({{ batch.quantity }} {{ medicine.unit }}s)
-                            </option>
-                        </select>
+                            :options="stockOutBatchOptions"
+                            aria-label="Deduct From"
+                            size="lg"
+                            full-width
+                        />
                     </div>
                 </template>
 

@@ -13,6 +13,8 @@ import { computed, ref, watch } from 'vue';
 
 const props = defineProps<{
     medicines?: MedicineProduct[];
+    nextReferenceNo?: string;
+    completedSale?: CompletedSale | null;
 }>();
 
 const page = usePage<SharedData>();
@@ -44,6 +46,7 @@ const {
     vatAmount,
     discountAmount,
     totalAmount,
+    parsedCashTendered,
     changeAmount,
     isCashInsufficient,
     canCheckout,
@@ -54,8 +57,11 @@ const {
     clearCart,
     applyQuickCash,
     completeSale,
+    recordServerSale,
     closeReceipt,
 } = usePosCart(props.medicines);
+
+const displayReferenceNo = computed(() => props.nextReferenceNo || referenceNo.value);
 
 watch(
     () => props.medicines,
@@ -72,7 +78,7 @@ const successMessage = computed(() => {
         return '';
     }
 
-    const base = `Sale ${sale.referenceNo} (${formatPeso(sale.total)}) has been completed.`;
+    const base = `Sale ${sale.referenceNo} (${formatPeso(sale.total)}) has been recorded.`;
     if (sale.paymentMethod === 'cash') {
         return `${base} Change due: ${formatPeso(sale.changeAmount)}.`;
     }
@@ -107,15 +113,32 @@ const handleCompleteSale = () => {
         isCheckingOut.value = true;
         router.post(
             route('pos.checkout'),
-            { items: itemsPayload },
+            {
+                items: itemsPayload,
+                discount_type: discountType.value,
+                payment_method: paymentMethod.value,
+                cash_tendered: paymentMethod.value === 'cash' ? parsedCashTendered.value : totalAmount.value,
+            },
             {
                 preserveScroll: true,
                 preserveState: true,
                 onSuccess: () => {
+                    if (props.completedSale) {
+                        const recorded = recordServerSale(props.completedSale);
+                        completedSaleModal.value = recorded;
+                        showReceiptModal.value = false;
+                        return;
+                    }
+
                     finalizeClientSale();
                 },
                 onError: (errors) => {
-                    checkoutError.value = errors.items || 'Unable to complete checkout. Please check stock availability.';
+                    checkoutError.value =
+                        errors.items ||
+                        errors.cash_tendered ||
+                        errors.payment_method ||
+                        errors.discount_type ||
+                        'Unable to complete checkout. Please check stock availability.';
                 },
                 onFinish: () => {
                     isCheckingOut.value = false;
@@ -173,7 +196,7 @@ const handleCloseReceipt = () => {
 
                 <div class="flex flex-col lg:col-span-4">
                     <PosOrderPanel
-                        :reference-no="referenceNo"
+                        :reference-no="displayReferenceNo"
                         :cart="cart"
                         :total-items-count="totalItemsCount"
                         :discount-type="discountType"

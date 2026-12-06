@@ -10,12 +10,12 @@ The backend follows a clean separation of concerns:
 
 | Layer | Directory | Responsibility |
 | :--- | :--- | :--- |
-| **Enums** | `app/Enums/` | Backed PHP enums (`MedicineCategory`, `StockAdjustmentType`). |
-| **Traits** | `app/Traits/` | Reusable helpers (`HasEnumValues`, `NormalizesRequestInputs`, `FormatsMedicinePayload`). |
-| **Models** | `app/Models/` | Pure Eloquent definitions (`User`, `Medicine`, `MedicineBatch`) — `$fillable`, `casts()`, and relationships only. |
+| **Enums** | `app/Enums/` | Backed PHP enums (`MedicineCategory`, `StockAdjustmentType`, `CustomerDiscountType`, `PaymentMethod`). |
+| **Traits** | `app/Traits/` | Reusable helpers (`HasEnumValues`, `NormalizesRequestInputs`, `FormatsMedicinePayload`, `FormatsTransactionPayload`). |
+| **Models** | `app/Models/` | Pure Eloquent definitions (`User`, `Medicine`, `MedicineBatch`, `Transaction`, `TransactionItem`) — `$fillable`, `casts()`, and relationships only. |
 | **Requests** | `app/Http/Requests/` | Input normalization and validation (`LoginRequest`, `MedicineRequest`, `MedicineBatchRequest`, `AdjustStockRequest`, `CheckoutRequest`). |
-| **Services** | `app/Services/` | All business logic and database transactions (`AuthService`, `BatchStockService`, `InventoryService`, `PosService`). |
-| **Controllers** | `app/Http/Controllers/` | Thin HTTP adapters delegating to FormRequests and Services (`AuthenticatedSessionController`, `PosController`, `InventoryController`). |
+| **Services** | `app/Services/` | All business logic and database transactions (`AuthService`, `BatchStockService`, `InventoryService`, `PosService`, `TransactionService`). |
+| **Controllers** | `app/Http/Controllers/` | Thin HTTP adapters delegating to FormRequests and Services (`AuthenticatedSessionController`, `PosController`, `InventoryController`, `TransactionController`). |
 
 ---
 
@@ -31,6 +31,10 @@ The backend follows a clean separation of concerns:
 - `BatchStockService::syncMedicineFromBatches()` keeps each medicine's aggregate `stock` and nearest active `expiry_date` synchronized after every batch change.
 - `BatchStockService::deductFefo()` deducts quantities using **FEFO (First-Expired, First-Out)** inside a locked database transaction during POS checkout or FEFO stock-out adjustments.
 
+### 3. Normalized POS Transactions & Line Items
+- Every POS checkout creates a `Transaction` record (`transactions`) with daily sequential reference numbers (`PD-YYYYMMDD-001`), cashier snapshots, customer discount type (`regular` / `senior_pwd`), payment method (`cash` / `gcash` / `card`), and VAT/discount/tendered totals.
+- Purchased line items are persisted in a separate `transaction_items` table with price, SKU, category, and Rx/OTC snapshots so historical sales & BI reporting remain intact even if medicines are edited or deleted later.
+
 ---
 
 ## Key Routes (`routes/web.php` & `routes/auth.php`)
@@ -41,7 +45,8 @@ The backend follows a clean separation of concerns:
 | `POST` | `/login` | `login` | Authenticate with `admin_id` and `password` |
 | `POST` | `/logout` | `logout` | End authenticated session |
 | `GET` | `/pos` | `pos` | Point of Sale workspace |
-| `POST` | `/pos/checkout` | `pos.checkout` | Deduct sold item quantities via FEFO |
+| `POST` | `/pos/checkout` | `pos.checkout` | Deduct sold item quantities via FEFO and persist transaction + line items |
+| `GET` | `/transactions` | `transactions.index` | Recorded POS transactions table with KPI summary, filters, expandable line items, and receipt viewer |
 | `GET` | `/inventory` | `inventory.index` | Inventory table with expandable batch rows |
 | `POST` | `/inventory` | `inventory.store` | Create medicine and initial stock batch |
 | `PUT` | `/inventory/{medicine}` | `inventory.update` | Update medicine details |
@@ -55,11 +60,11 @@ The backend follows a clean separation of concerns:
 
 ## Frontend Structure (`resources/js/`)
 
-- `pages/` — Inertia pages (`auth/Login.vue`, `Pos.vue`, `Inventory.vue`)
+- `pages/` — Inertia pages (`auth/Login.vue`, `Pos.vue`, `Inventory.vue`, `Transactions.vue`)
 - `components/auth/` — Modular login inputs, alerts, and `LoginConfirmModal.vue`
 - `components/pos/` — `PosTopBar.vue`, `PosCatalogPanel.vue`, `PosOrderPanel.vue`, `PosReceiptModal.vue`
 - `components/inventory/` — `MedicineFormModal.vue`, `StockAdjustModal.vue`, `BatchFormModal.vue`, `DeleteMedicineModal.vue`, `DeleteBatchModal.vue`
-- `components/common/` — Shared UI components (`SuccessModal.vue`)
+- `components/common/` — Shared UI components (`SuccessModal.vue`, `CustomDropdown.vue`)
 - `composables/` — `useLoginForm.ts`, `usePosCart.ts`
 - `lib/validation/` — Composable client-side validation rules (`rules.ts`, `auth.ts`)
 - `types/` — Shared Inertia & domain TypeScript interfaces (`index.ts`, `pos.ts`)

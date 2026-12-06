@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import FormFieldError from '@/components/auth/FormFieldError.vue';
+import CustomDropdown, { type DropdownOption } from '@/components/common/CustomDropdown.vue';
 import { POS_CATEGORIES } from '@/data/posCatalog';
 import type { MedicineCategory, MedicineProduct } from '@/types/pos';
 import { useForm } from '@inertiajs/vue3';
@@ -16,7 +17,12 @@ const emit = defineEmits<{
 }>();
 
 const isEditing = computed(() => Boolean(props.medicine));
-const categoryOptions = POS_CATEGORIES.filter((cat): cat is MedicineCategory => cat !== 'All');
+const categoryOptions: DropdownOption<MedicineCategory>[] = POS_CATEGORIES.filter(
+    (cat): cat is MedicineCategory => cat !== 'All',
+).map((cat) => ({
+    value: cat,
+    label: cat,
+}));
 
 const form = useForm({
     sku: props.medicine?.sku ?? '',
@@ -175,15 +181,15 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown));
 
                     <div>
                         <label for="med-category" class="mb-1.5 block text-[12px] font-medium text-[#444444]">Category</label>
-                        <select
+                        <CustomDropdown
                             id="med-category"
                             v-model="form.category"
-                            class="h-[42px] w-full rounded-[8px] border-0 bg-[#EEEEEE] px-3.5 text-[13px] text-[#444444] focus:outline-none focus:ring-2 focus:ring-[#5AACDB]/40"
-                        >
-                            <option v-for="category in categoryOptions" :key="category" :value="category">
-                                {{ category }}
-                            </option>
-                        </select>
+                            :options="categoryOptions"
+                            aria-label="Category"
+                            size="lg"
+                            full-width
+                            :has-error="Boolean(form.errors.category)"
+                        />
                         <FormFieldError id="med-category-error" :message="form.errors.category" />
                     </div>
 

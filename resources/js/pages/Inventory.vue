@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CustomDropdown, { type DropdownOption } from '@/components/common/CustomDropdown.vue';
 import SuccessModal from '@/components/common/SuccessModal.vue';
 import BatchFormModal from '@/components/inventory/BatchFormModal.vue';
 import DeleteBatchModal from '@/components/inventory/DeleteBatchModal.vue';
@@ -29,6 +30,12 @@ const PAGE_SIZE = 8;
 const searchQuery = ref('');
 const selectedCategory = ref<'All' | MedicineCategory>('All');
 const stockFilter = ref<StockStatusFilter>('all');
+const stockFilterOptions: DropdownOption<StockStatusFilter>[] = [
+    { value: 'all', label: 'All Stock Status' },
+    { value: 'in_stock', label: 'In Stock' },
+    { value: 'low_stock', label: 'Low Stock' },
+    { value: 'out_of_stock', label: 'Out of Stock' },
+];
 const currentPage = ref(1);
 const expandedMedicineIds = ref<number[]>([]);
 
@@ -235,16 +242,12 @@ const formatExpiryDate = (value?: string | null): string => {
                             </button>
                         </div>
 
-                        <select
+                        <CustomDropdown
                             v-model="stockFilter"
+                            :options="stockFilterOptions"
                             aria-label="Filter by stock status"
-                            class="h-[40px] rounded-[8px] border-0 bg-[#EEEEEE] px-3.5 text-[13px] text-[#444444] focus:outline-none focus:ring-2 focus:ring-[#5AACDB]/40"
-                        >
-                            <option value="all">All Stock Status</option>
-                            <option value="in_stock">In Stock</option>
-                            <option value="low_stock">Low Stock</option>
-                            <option value="out_of_stock">Out of Stock</option>
-                        </select>
+                            class="w-full sm:w-[175px]"
+                        />
 
                         <button
                             type="button"

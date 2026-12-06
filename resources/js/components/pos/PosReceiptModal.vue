@@ -3,9 +3,17 @@ import { formatPeso } from '@/composables/usePosCart';
 import type { CompletedSale } from '@/types/pos';
 import { CheckCircle2, Printer, X } from 'lucide-vue-next';
 
-defineProps<{
-    receipt: CompletedSale;
-}>();
+withDefaults(
+    defineProps<{
+        receipt: CompletedSale;
+        title?: string;
+        closeLabel?: string;
+    }>(),
+    {
+        title: 'Sale Completed',
+        closeLabel: 'New Transaction',
+    },
+);
 
 const emit = defineEmits<{
     close: [];
@@ -27,7 +35,7 @@ const handlePrint = () => {
             <div class="flex items-start justify-between">
                 <div class="flex items-center gap-2 text-emerald-600">
                     <CheckCircle2 class="h-5 w-5" />
-                    <h2 id="pos-receipt-title" class="text-[16px] font-semibold text-[#333333]">Sale Completed</h2>
+                    <h2 id="pos-receipt-title" class="text-[16px] font-semibold text-[#333333]">{{ title }}</h2>
                 </div>
                 <button
                     type="button"
@@ -64,7 +72,7 @@ const handlePrint = () => {
             </div>
 
             <div class="mt-3 max-h-[180px] space-y-2 overflow-y-auto border-b border-dashed border-[#D9D9D9] pb-3 text-[12px]">
-                <div v-for="item in receipt.items" :key="item.id" class="flex items-start justify-between gap-2">
+                <div v-for="item in receipt.items" :key="item.itemId ?? item.id" class="flex items-start justify-between gap-2">
                     <div>
                         <p class="font-medium text-[#333333]">{{ item.name }} ({{ item.dosage }})</p>
                         <p class="text-[11px] text-[#717173]">
@@ -118,7 +126,7 @@ const handlePrint = () => {
                     class="inline-flex h-[38px] flex-1 items-center justify-center rounded-[6px] bg-[#5AACDB] px-4 text-[13px] font-medium text-white transition-colors hover:bg-[#4B9DCA] active:bg-[#428EB9]"
                     @click="emit('close')"
                 >
-                    New Transaction
+                    {{ closeLabel }}
                 </button>
             </div>
         </div>

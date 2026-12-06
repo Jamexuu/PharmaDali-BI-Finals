@@ -70,4 +70,12 @@ class Medicine extends Model
             ->orderBy('expiry_date')
             ->orderBy('id');
     }
+
+    /**
+     * @return HasMany<TransactionItem, $this>
+     */
+    public function transactionItems(): HasMany
+    {
+        return $this->hasMany(TransactionItem::class);
+    }
 }

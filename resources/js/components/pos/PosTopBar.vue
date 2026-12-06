@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { User } from '@/types';
 import { Link, router, usePage } from '@inertiajs/vue3';
-import { Boxes, LogOut, ShieldCheck, ShoppingCart } from 'lucide-vue-next';
+import { Boxes, LogOut, ReceiptText, ShieldCheck, ShoppingCart } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
 
 defineProps<{
@@ -16,6 +16,7 @@ const currentPath = computed(() => page.url.split('?')[0]);
 const navItems = [
     { label: 'POS', href: route('pos'), match: '/pos', icon: ShoppingCart },
     { label: 'Inventory', href: route('inventory.index'), match: '/inventory', icon: Boxes },
+    { label: 'Transactions', href: route('transactions.index'), match: '/transactions', icon: ReceiptText },
 ];
 
 const handleLogout = () => {
