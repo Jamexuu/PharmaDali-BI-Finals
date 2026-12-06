@@ -299,6 +299,15 @@ export function usePosCart(initialCatalog?: MedicineProduct[]) {
         cart.value = cart.value.filter((cartItem) => cartItem.quantity > 0);
     };
 
+    const recordServerSale = (sale: CompletedSale): CompletedSale => {
+        completedSales.value.unshift(sale);
+        activeReceipt.value = sale;
+        transactionSequence.value += 1;
+        clearCart();
+
+        return sale;
+    };
+
     const closeReceipt = () => {
         activeReceipt.value = null;
     };
@@ -340,6 +349,7 @@ export function usePosCart(initialCatalog?: MedicineProduct[]) {
         clearCart,
         applyQuickCash,
         completeSale,
+        recordServerSale,
         closeReceipt,
     };
 }
