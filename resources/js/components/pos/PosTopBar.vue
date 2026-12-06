@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LogoutConfirmModal from '@/components/auth/LogoutConfirmModal.vue';
 import type { User } from '@/types';
 import { Link, router, usePage } from '@inertiajs/vue3';
 import { Boxes, LogOut, ReceiptText, ShieldCheck, ShoppingCart } from 'lucide-vue-next';
@@ -9,6 +10,7 @@ defineProps<{
 }>();
 
 const page = usePage();
+const showLogoutModal = ref(false);
 const isLoggingOut = ref(false);
 
 const currentPath = computed(() => page.url.split('?')[0]);
@@ -19,7 +21,17 @@ const navItems = [
     { label: 'Transactions', href: route('transactions.index'), match: '/transactions', icon: ReceiptText },
 ];
 
-const handleLogout = () => {
+const handleRequestLogout = () => {
+    showLogoutModal.value = true;
+};
+
+const handleCancelLogout = () => {
+    if (!isLoggingOut.value) {
+        showLogoutModal.value = false;
+    }
+};
+
+const handleConfirmLogout = () => {
     isLoggingOut.value = true;
     router.post(
         route('logout'),
@@ -27,6 +39,7 @@ const handleLogout = () => {
         {
             onFinish: () => {
                 isLoggingOut.value = false;
+                showLogoutModal.value = false;
             },
         },
     );
@@ -75,12 +88,21 @@ const handleLogout = () => {
                     type="button"
                     :disabled="isLoggingOut"
                     class="inline-flex h-[38px] items-center gap-1.5 rounded-[6px] border border-[#F33E3E]/30 bg-[#FFF5F5] px-3.5 text-[13px] font-medium text-[#D92D20] transition-colors hover:border-[#F33E3E] hover:bg-[#F33E3E] hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
-                    @click="handleLogout"
+                    @click="handleRequestLogout"
                 >
                     <LogOut class="h-4 w-4" :stroke-width="2" />
                     <span class="hidden sm:inline">{{ isLoggingOut ? 'Logging out...' : 'Log Out' }}</span>
                 </button>
             </div>
         </div>
+
+        <LogoutConfirmModal
+            v-if="showLogoutModal"
+            :user-name="user.name"
+            :admin-id="user.admin_id"
+            :processing="isLoggingOut"
+            @confirm="handleConfirmLogout"
+            @cancel="handleCancelLogout"
+        />
     </header>
 </template>
