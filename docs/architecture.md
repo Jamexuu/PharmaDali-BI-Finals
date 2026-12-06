@@ -61,7 +61,7 @@ The backend follows a clean separation of concerns:
 ## Frontend Structure (`resources/js/`)
 
 - `pages/` — Inertia pages (`auth/Login.vue`, `Pos.vue`, `Inventory.vue`, `Transactions.vue`)
-- `components/auth/` — Modular login inputs, alerts, and `LoginConfirmModal.vue`
+- `components/auth/` — Modular login inputs, alerts, and `LogoutConfirmModal.vue`
 - `components/pos/` — `PosTopBar.vue`, `PosCatalogPanel.vue`, `PosOrderPanel.vue`, `PosReceiptModal.vue`
 - `components/inventory/` — `MedicineFormModal.vue`, `StockAdjustModal.vue`, `BatchFormModal.vue`, `DeleteMedicineModal.vue`, `DeleteBatchModal.vue`
 - `components/common/` — Shared UI components (`SuccessModal.vue`, `CustomDropdown.vue`)
