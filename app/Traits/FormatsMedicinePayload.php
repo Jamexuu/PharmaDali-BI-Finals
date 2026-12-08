@@ -38,8 +38,12 @@ trait FormatsMedicinePayload
             ? $medicine->batches
             : $medicine->batches()->get();
 
+        $today = today();
+
         /** @var MedicineBatch|null $nearestActiveBatch */
-        $nearestActiveBatch = $batches->first(fn (MedicineBatch $batch) => $batch->quantity > 0);
+        $nearestActiveBatch = $batches->first(
+            fn (MedicineBatch $batch) => $batch->quantity > 0 && ($batch->expiry_date === null || ! $batch->expiry_date->lt($today))
+        ) ?? $batches->first(fn (MedicineBatch $batch) => $batch->quantity > 0);
         $category = $medicine->category instanceof MedicineCategory
             ? $medicine->category->value
             : (string) $medicine->category;

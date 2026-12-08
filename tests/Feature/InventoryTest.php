@@ -188,4 +188,117 @@ class InventoryTest extends TestCase
         $this->assertDatabaseMissing('medicines', ['id' => $medicine->id]);
         $this->assertDatabaseMissing('medicine_batches', ['id' => $batch->id]);
     }
+
+    public function test_pos_checkout_skips_expired_batches_and_rejects_expired_only_stock(): void
+    {
+        $user = User::factory()->create();
+        $medicine = Medicine::factory()->create(['stock' => 0]);
+
+        $expiredBatch = MedicineBatch::factory()->create([
+            'medicine_id' => $medicine->id,
+            'batch_number' => 'EXP-OLD-01',
+            'quantity' => 10,
+            'expiry_date' => now()->subDays(5)->toDateString(),
+        ]);
+
+        $validBatch = MedicineBatch::factory()->create([
+            'medicine_id' => $medicine->id,
+            'batch_number' => 'VAL-NEW-01',
+            'quantity' => 6,
+            'expiry_date' => now()->addMonths(6)->toDateString(),
+        ]);
+
+        app(BatchStockService::class)->syncMedicineFromBatches($medicine);
+        $this->assertEquals(16, $medicine->fresh()->stock);
+        $this->assertEquals($validBatch->expiry_date?->format('Y-m-d'), $medicine->fresh()->expiry_date?->format('Y-m-d'));
+
+        // Requesting 8 units should fail because only 6 non-expired units exist
+        $this->actingAs($user)
+            ->from('/pos')
+            ->post('/pos/checkout', [
+                'items' => [
+                    ['id' => $medicine->id, 'quantity' => 8],
+                ],
+            ])
+            ->assertSessionHasErrors('items');
+
+        $this->assertEquals(10, $expiredBatch->fresh()->quantity);
+        $this->assertEquals(6, $validBatch->fresh()->quantity);
+
+        // Requesting 4 units should deduct strictly from the valid batch, leaving the expired batch untouched
+        $this->actingAs($user)
+            ->from('/pos')
+            ->post('/pos/checkout', [
+                'items' => [
+                    ['id' => $medicine->id, 'quantity' => 4],
+                ],
+            ])
+            ->assertRedirect('/pos');
+
+        $this->assertEquals(10, $expiredBatch->fresh()->quantity);
+        $this->assertEquals(2, $validBatch->fresh()->quantity);
+        $this->assertEquals(12, $medicine->fresh()->stock);
+    }
+
+    public function test_inventory_stock_out_fefo_can_dispose_expired_batches(): void
+    {
+        $user = User::factory()->create();
+        $medicine = Medicine::factory()->create(['stock' => 0]);
+
+        $expiredBatch = MedicineBatch::factory()->create([
+            'medicine_id' => $medicine->id,
+            'batch_number' => 'EXP-DISPOSE-01',
+            'quantity' => 5,
+            'expiry_date' => now()->subDays(2)->toDateString(),
+        ]);
+
+        app(BatchStockService::class)->syncMedicineFromBatches($medicine);
+
+        $this->actingAs($user)
+            ->patch("/inventory/{$medicine->id}/stock", [
+                'type' => 'out',
+                'quantity' => 5,
+            ])
+            ->assertRedirect('/inventory');
+
+        $this->assertEquals(0, $expiredBatch->fresh()->quantity);
+        $this->assertEquals(0, $medicine->fresh()->stock);
+    }
+
+    public function test_batch_routes_enforce_medicine_scope_and_stock_adjust_validates_batch_ownership(): void
+    {
+        $user = User::factory()->create();
+        $medA = Medicine::factory()->create(['stock' => 0]);
+        $medB = Medicine::factory()->create(['stock' => 0]);
+
+        $batchB = MedicineBatch::factory()->create([
+            'medicine_id' => $medB->id,
+            'batch_number' => 'MEDB-01',
+            'quantity' => 10,
+            'expiry_date' => now()->addMonths(6)->toDateString(),
+        ]);
+
+        // Cross-medicine batch update & delete must 404 via scoped route bindings
+        $this->actingAs($user)
+            ->patch("/inventory/{$medA->id}/batches/{$batchB->id}", [
+                'batch_number' => 'HIJACK-01',
+                'quantity' => 1,
+                'expiry_date' => now()->addYear()->toDateString(),
+            ])
+            ->assertNotFound();
+
+        $this->actingAs($user)
+            ->delete("/inventory/{$medA->id}/batches/{$batchB->id}")
+            ->assertNotFound();
+
+        // Cross-medicine batch_id in stock adjustment must fail validation (422 / session errors) instead of 404
+        $this->actingAs($user)
+            ->from('/inventory')
+            ->patch("/inventory/{$medA->id}/stock", [
+                'type' => 'out',
+                'batch_id' => $batchB->id,
+                'quantity' => 2,
+            ])
+            ->assertSessionHasErrors('batch_id');
+    }
 }

@@ -32,9 +32,13 @@ class BatchStockService
      *
      * @throws ValidationException
      */
-    public function deductFefo(Medicine $medicine, int $quantity, string $errorField = 'quantity'): void
-    {
-        $this->deductFefoStock->execute($medicine, $quantity, $errorField);
+    public function deductFefo(
+        Medicine $medicine,
+        int $quantity,
+        string $errorField = 'quantity',
+        bool $excludeExpired = true,
+    ): void {
+        $this->deductFefoStock->execute($medicine, $quantity, $errorField, $excludeExpired);
     }
 
     /**
@@ -136,7 +140,7 @@ class BatchStockService
             return "Deducted {$quantity} {$medicine->unit}(s) from batch {$batch->batch_number} of {$medicine->name}.";
         }
 
-        $this->deductFefoStock->execute($medicine, $quantity, 'quantity');
+        $this->deductFefoStock->execute($medicine, $quantity, 'quantity', excludeExpired: false);
 
         return "Deducted {$quantity} {$medicine->unit}(s) from {$medicine->name} (FEFO).";
     }
