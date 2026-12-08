@@ -3,7 +3,9 @@
 namespace App\Http\Requests\Inventory;
 
 use App\Enums\MedicineCategory;
+use App\Models\Medicine;
 use App\Traits\NormalizesRequestInputs;
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -22,11 +24,11 @@ class MedicineRequest extends FormRequest
     }
 
     /**
-     * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
+     * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
-        /** @var \App\Models\Medicine|null $medicine */
+        /** @var Medicine|null $medicine */
         $medicine = $this->route('medicine');
 
         return [

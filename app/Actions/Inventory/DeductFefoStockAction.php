@@ -19,14 +19,13 @@ class DeductFefoStockAction
      *
      * @throws ValidationException
      */
-    public function execute(Medicine $medicine, int $quantity, string $errorField = 'quantity'): void
-    {
-        $batches = $medicine->batches()
-            ->where('quantity', '>', 0)
-            ->lockForUpdate()
-            ->get();
-
-        if ($batches->isEmpty()) {
+    public function execute(
+        Medicine $medicine,
+        int $quantity,
+        string $errorField = 'quantity',
+        bool $excludeExpired = true,
+    ): void {
+        if (! $medicine->batches()->exists()) {
             if ($quantity > $medicine->stock) {
                 throw ValidationException::withMessages([
                     $errorField => "Insufficient stock for {$medicine->name}. Only {$medicine->stock} remaining.",
@@ -38,11 +37,22 @@ class DeductFefoStockAction
             return;
         }
 
+        $batchesQuery = $medicine->batches()->where('quantity', '>', 0);
+
+        if ($excludeExpired) {
+            $batchesQuery->whereDate('expiry_date', '>=', today()->toDateString());
+        }
+
+        $batches = $batchesQuery->lockForUpdate()->get();
         $available = (int) $batches->sum('quantity');
 
         if ($quantity > $available) {
+            $message = $excludeExpired
+                ? "Insufficient non-expired stock for {$medicine->name}. Only {$available} sellable remaining."
+                : "Insufficient stock for {$medicine->name}. Only {$available} remaining.";
+
             throw ValidationException::withMessages([
-                $errorField => "Insufficient stock for {$medicine->name}. Only {$available} remaining.",
+                $errorField => $message,
             ]);
         }
 

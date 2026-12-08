@@ -4,9 +4,15 @@ export interface Auth {
     user: User | null;
 }
 
+export interface FlashMessages {
+    status?: string | null;
+    error?: string | null;
+}
+
 export interface SharedData extends PageProps {
     name: string;
     auth: Auth;
+    flash?: FlashMessages;
     ziggy: {
         location: string;
         url: string;

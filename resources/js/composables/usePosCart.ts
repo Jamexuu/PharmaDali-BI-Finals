@@ -116,7 +116,7 @@ export function usePosCart(initialCatalog?: MedicineProduct[]) {
             return 0;
         }
 
-        const vatExemptBase = subtotal.value / (1 + VAT_RATE);
+        const vatExemptBase = roundCurrency(subtotal.value / (1 + VAT_RATE));
         return roundCurrency(vatExemptBase * SENIOR_PWD_DISCOUNT_RATE);
     });
 

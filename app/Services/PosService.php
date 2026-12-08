@@ -7,21 +7,26 @@ use App\Actions\Pos\BuildTransactionItemSnapshotAction;
 use App\Actions\Pos\CalculateSaleTotalsAction;
 use App\Enums\CustomerDiscountType;
 use App\Enums\PaymentMethod;
-use App\Models\Medicine;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Repositories\MedicineRepository;
+use App\Repositories\TransactionRepository;
 use App\Traits\FormatsMedicinePayload;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 class PosService
 {
     use FormatsMedicinePayload;
 
+    private const MAX_CHECKOUT_ATTEMPTS = 3;
+
     public function __construct(
         private readonly MedicineRepository $medicineRepository,
+        private readonly TransactionRepository $transactionRepository,
         private readonly DeductFefoStockAction $deductFefoStock,
         private readonly BuildTransactionItemSnapshotAction $buildTransactionItemSnapshot,
         private readonly CalculateSaleTotalsAction $calculateSaleTotals,
@@ -65,54 +70,59 @@ class PosService
             $quantitiesByMedicineId[$medicineId] = ($quantitiesByMedicineId[$medicineId] ?? 0) + (int) $line['quantity'];
         }
 
-        return DB::transaction(function () use ($cashier, $quantitiesByMedicineId, $discountType, $paymentMethod, $rawCashTendered): Transaction {
-            $lineSnapshots = [];
-            $subtotal = 0.0;
-            $itemsCount = 0;
+        // Lock medicine rows in deterministic ascending ID order to prevent InnoDB deadlocks.
+        ksort($quantitiesByMedicineId);
 
-            foreach ($quantitiesByMedicineId as $medicineId => $quantity) {
-                /** @var Medicine $medicine */
-                $medicine = Medicine::query()
-                    ->whereKey($medicineId)
-                    ->lockForUpdate()
-                    ->firstOrFail();
+        for ($attempt = 1; $attempt <= self::MAX_CHECKOUT_ATTEMPTS; $attempt++) {
+            try {
+                return DB::transaction(function () use ($cashier, $quantitiesByMedicineId, $discountType, $paymentMethod, $rawCashTendered): Transaction {
+                    $lineSnapshots = [];
+                    $subtotal = 0.0;
+                    $itemsCount = 0;
 
-                $this->deductFefoStock->execute($medicine, $quantity, 'items');
+                    foreach ($quantitiesByMedicineId as $medicineId => $quantity) {
+                        $medicine = $this->medicineRepository->findForUpdate($medicineId);
 
-                $snapshot = $this->buildTransactionItemSnapshot->execute($medicine, $quantity);
-                $subtotal = round($subtotal + $snapshot['line_total'], 2);
-                $itemsCount += $quantity;
-                $lineSnapshots[] = $snapshot;
+                        $this->deductFefoStock->execute($medicine, $quantity, 'items', excludeExpired: true);
+
+                        $snapshot = $this->buildTransactionItemSnapshot->execute($medicine, $quantity);
+                        $subtotal = round($subtotal + $snapshot['line_total'], 2);
+                        $itemsCount += $quantity;
+                        $lineSnapshots[] = $snapshot;
+                    }
+
+                    $totals = $this->calculateSaleTotals->execute(
+                        subtotal: $subtotal,
+                        discountType: $discountType,
+                        paymentMethod: $paymentMethod,
+                        rawCashTendered: $rawCashTendered,
+                    );
+
+                    return $this->transactionRepository->createWithItems([
+                        'reference_no' => $this->transactionService->generateNextReferenceNo(lock: true),
+                        'user_id' => $cashier->id,
+                        'cashier_name' => $cashier->name,
+                        'cashier_admin_id' => $cashier->admin_id ?? 'ADMIN',
+                        'discount_type' => $discountType,
+                        'payment_method' => $paymentMethod,
+                        'items_count' => $itemsCount,
+                        'subtotal' => $totals['subtotal'],
+                        'vatable_sales' => $totals['vatable_sales'],
+                        'vat_amount' => $totals['vat_amount'],
+                        'discount_amount' => $totals['discount_amount'],
+                        'total_amount' => $totals['total_amount'],
+                        'cash_tendered' => $totals['cash_tendered'],
+                        'change_amount' => $totals['change_amount'],
+                        'transacted_at' => now(),
+                    ], $lineSnapshots);
+                }, attempts: self::MAX_CHECKOUT_ATTEMPTS);
+            } catch (UniqueConstraintViolationException $exception) {
+                if ($attempt === self::MAX_CHECKOUT_ATTEMPTS) {
+                    throw $exception;
+                }
             }
+        }
 
-            $totals = $this->calculateSaleTotals->execute(
-                subtotal: $subtotal,
-                discountType: $discountType,
-                paymentMethod: $paymentMethod,
-                rawCashTendered: $rawCashTendered,
-            );
-
-            $transaction = Transaction::query()->create([
-                'reference_no' => $this->transactionService->generateNextReferenceNo(lock: true),
-                'user_id' => $cashier->id,
-                'cashier_name' => $cashier->name,
-                'cashier_admin_id' => $cashier->admin_id ?? 'ADMIN',
-                'discount_type' => $discountType,
-                'payment_method' => $paymentMethod,
-                'items_count' => $itemsCount,
-                'subtotal' => $totals['subtotal'],
-                'vatable_sales' => $totals['vatable_sales'],
-                'vat_amount' => $totals['vat_amount'],
-                'discount_amount' => $totals['discount_amount'],
-                'total_amount' => $totals['total_amount'],
-                'cash_tendered' => $totals['cash_tendered'],
-                'change_amount' => $totals['change_amount'],
-                'transacted_at' => now(),
-            ]);
-
-            $transaction->items()->createMany($lineSnapshots);
-
-            return $transaction->load('items');
-        });
+        throw new RuntimeException('Unable to complete checkout after retrying reference number generation.');
     }
 }

@@ -20,7 +20,6 @@ class PasswordController extends Controller
     {
         return Inertia::render('settings/Password', [
             'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
-            'status' => $request->session()->get('status'),
         ]);
     }
 
@@ -38,6 +37,6 @@ class PasswordController extends Controller
             'password' => Hash::make($validated['password']),
         ]);
 
-        return back();
+        return $this->successResponse('Password updated successfully.');
     }
 }

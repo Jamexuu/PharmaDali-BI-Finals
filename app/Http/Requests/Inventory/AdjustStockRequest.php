@@ -3,7 +3,9 @@
 namespace App\Http\Requests\Inventory;
 
 use App\Enums\StockAdjustmentType;
+use App\Models\Medicine;
 use App\Traits\NormalizesRequestInputs;
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -22,24 +24,36 @@ class AdjustStockRequest extends FormRequest
     }
 
     /**
-     * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
+     * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
-        /** @var \App\Models\Medicine $medicine */
+        /** @var Medicine $medicine */
         $medicine = $this->route('medicine');
+        $isStockIn = $this->input('type') === StockAdjustmentType::In->value;
 
         return [
             'type' => ['required', 'string', Rule::enum(StockAdjustmentType::class)],
             'quantity' => ['required', 'integer', 'min:1', 'max:100000'],
-            'batch_id' => ['nullable', 'integer'],
+            'batch_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('medicine_batches', 'id')->where('medicine_id', $medicine->id),
+            ],
             'batch_number' => [
                 'nullable',
                 'string',
                 'max:60',
-                Rule::unique('medicine_batches', 'batch_number')->where('medicine_id', $medicine->id),
+                Rule::when(
+                    $isStockIn,
+                    [Rule::unique('medicine_batches', 'batch_number')->where('medicine_id', $medicine->id)],
+                ),
             ],
-            'expiry_date' => ['nullable', 'date', 'required_with:batch_number'],
+            'expiry_date' => [
+                'nullable',
+                'date',
+                Rule::when($isStockIn, ['required_with:batch_number']),
+            ],
         ];
     }
 }

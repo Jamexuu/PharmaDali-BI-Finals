@@ -227,7 +227,7 @@ class DummyPharmacyDataSeeder extends Seeder
         $medicinesBySku = [];
 
         /** @var Medicine $medicine */
-        foreach (Medicine::all() as $medicine) {
+        foreach ($this->medicineRepository->all() as $medicine) {
             $medicinesBySku[strtoupper($medicine->sku)] = $medicine;
         }
 

@@ -46,7 +46,7 @@ class InventoryService
         unset($data['batch_number']);
 
         return DB::transaction(function () use ($data, $initialStock, $batchNumber, $expiryDate): Medicine {
-            $medicine = Medicine::create($data);
+            $medicine = $this->medicineRepository->create($data);
 
             if ($initialStock > 0 || $batchNumber) {
                 $this->batchRepository->create($medicine, [
