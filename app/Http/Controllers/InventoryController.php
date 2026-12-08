@@ -10,7 +10,6 @@ use App\Models\MedicineBatch;
 use App\Services\BatchStockService;
 use App\Services\InventoryService;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -21,11 +20,10 @@ class InventoryController extends Controller
         private readonly BatchStockService $batchStockService,
     ) {}
 
-    public function index(Request $request): Response
+    public function index(): Response
     {
         return Inertia::render('Inventory', [
             'medicines' => $this->inventoryService->listMedicines(),
-            'status' => $request->session()->get('status'),
         ]);
     }
 

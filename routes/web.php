@@ -3,23 +3,21 @@
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\PosController;
 use App\Http\Controllers\TransactionController;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
-Route::get('/', function (Request $request) {
+Route::get('/', function () {
     if (Auth::check()) {
         return redirect()->route('pos');
     }
 
     return Inertia::render('auth/Login', [
         'canResetPassword' => Route::has('password.request'),
-        'status' => $request->session()->get('status'),
     ]);
 })->name('home');
 
-Route::middleware(['auth', 'verified'])->group(function () {
+Route::middleware('auth')->group(function () {
     Route::get('pos', [PosController::class, 'index'])->name('pos');
     Route::post('pos/checkout', [PosController::class, 'checkout'])->name('pos.checkout');
 
@@ -30,8 +28,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('inventory/{medicine}', [InventoryController::class, 'update'])->name('inventory.update');
     Route::patch('inventory/{medicine}/stock', [InventoryController::class, 'adjustStock'])->name('inventory.stock');
     Route::post('inventory/{medicine}/batches', [InventoryController::class, 'storeBatch'])->name('inventory.batches.store');
-    Route::patch('inventory/{medicine}/batches/{batch}', [InventoryController::class, 'updateBatch'])->name('inventory.batches.update');
-    Route::delete('inventory/{medicine}/batches/{batch}', [InventoryController::class, 'destroyBatch'])->name('inventory.batches.destroy');
+    Route::scopeBindings()->group(function () {
+        Route::patch('inventory/{medicine}/batches/{batch}', [InventoryController::class, 'updateBatch'])->name('inventory.batches.update');
+        Route::delete('inventory/{medicine}/batches/{batch}', [InventoryController::class, 'destroyBatch'])->name('inventory.batches.destroy');
+    });
     Route::delete('inventory/{medicine}', [InventoryController::class, 'destroy'])->name('inventory.destroy');
 
     Route::get('dashboard', function () {

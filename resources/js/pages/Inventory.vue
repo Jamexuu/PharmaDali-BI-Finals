@@ -20,7 +20,6 @@ type BatchExpiryState = 'depleted' | 'expired' | 'expiring_soon' | 'good';
 
 const props = defineProps<{
     medicines: MedicineProduct[];
-    status?: string;
 }>();
 
 const page = usePage<SharedData>();
@@ -49,7 +48,7 @@ const deletingBatchTarget = ref<{ medicine: MedicineProduct; batch: MedicineBatc
 const successModalMessage = ref<string | null>(null);
 
 const handleInventoryUpdated = () => {
-    successModalMessage.value = props.status || 'Inventory has been updated successfully.';
+    successModalMessage.value = page.props.flash?.status || 'Inventory has been updated successfully.';
 };
 
 const getStockState = (medicine: MedicineProduct): Exclude<StockStatusFilter, 'all'> => {
