@@ -68,4 +68,38 @@ class AuthenticationTest extends TestCase
         $this->assertGuest();
         $response->assertRedirect('/');
     }
+
+    public function test_registration_routes_are_disabled(): void
+    {
+        $this->get('/register')->assertNotFound();
+        $this->post('/register', [
+            'name' => 'Unauthorized User',
+            'email' => 'unauthorized@example.com',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+        ])->assertNotFound();
+    }
+
+    public function test_login_is_rate_limited_after_five_failed_attempts(): void
+    {
+        $user = User::factory()->create([
+            'admin_id' => 'ADM-0009-Z',
+        ]);
+
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
+            $this->post('/login', [
+                'admin_id' => $user->admin_id,
+                'password' => 'wrong-password',
+            ])->assertSessionHasErrors('admin_id');
+        }
+
+        $response = $this->post('/login', [
+            'admin_id' => $user->admin_id,
+            'password' => 'password',
+        ]);
+
+        $this->assertGuest();
+        $response->assertSessionHasErrors('admin_id');
+        $this->assertStringContainsString('Too many login attempts', session('errors')->first('admin_id'));
+    }
 }
