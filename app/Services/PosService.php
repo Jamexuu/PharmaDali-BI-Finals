@@ -2,12 +2,15 @@
 
 namespace App\Services;
 
+use App\Actions\Inventory\DeductFefoStockAction;
+use App\Actions\Pos\BuildTransactionItemSnapshotAction;
+use App\Actions\Pos\CalculateSaleTotalsAction;
 use App\Enums\CustomerDiscountType;
-use App\Enums\MedicineCategory;
 use App\Enums\PaymentMethod;
 use App\Models\Medicine;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Repositories\MedicineRepository;
 use App\Traits\FormatsMedicinePayload;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -17,12 +20,11 @@ class PosService
 {
     use FormatsMedicinePayload;
 
-    private const VAT_RATE = 0.12;
-
-    private const SENIOR_PWD_DISCOUNT_RATE = 0.20;
-
     public function __construct(
-        private readonly BatchStockService $batchStockService,
+        private readonly MedicineRepository $medicineRepository,
+        private readonly DeductFefoStockAction $deductFefoStock,
+        private readonly BuildTransactionItemSnapshotAction $buildTransactionItemSnapshot,
+        private readonly CalculateSaleTotalsAction $calculateSaleTotals,
         private readonly TransactionService $transactionService,
     ) {}
 
@@ -33,13 +35,9 @@ class PosService
      */
     public function listCatalog(): Collection
     {
-        /** @var Collection<int, Medicine> $medicines */
-        $medicines = Medicine::query()
-            ->with('batches')
-            ->orderBy('name')
-            ->get();
-
-        return $this->formatMedicineCollection($medicines);
+        return $this->formatMedicineCollection(
+            $this->medicineRepository->allWithBatchesOrderedByName()
+        );
     }
 
     /**
@@ -79,63 +77,20 @@ class PosService
                     ->lockForUpdate()
                     ->firstOrFail();
 
-                $this->batchStockService->deductFefo($medicine, $quantity, 'items');
+                $this->deductFefoStock->execute($medicine, $quantity, 'items');
 
-                $unitPrice = round((float) $medicine->price, 2);
-                $lineTotal = round($unitPrice * $quantity, 2);
-                $subtotal = round($subtotal + $lineTotal, 2);
+                $snapshot = $this->buildTransactionItemSnapshot->execute($medicine, $quantity);
+                $subtotal = round($subtotal + $snapshot['line_total'], 2);
                 $itemsCount += $quantity;
-
-                $category = $medicine->category instanceof MedicineCategory
-                    ? $medicine->category->value
-                    : (string) $medicine->category;
-
-                $lineSnapshots[] = [
-                    'medicine_id' => $medicine->id,
-                    'medicine_sku' => $medicine->sku,
-                    'medicine_name' => $medicine->name,
-                    'medicine_generic_name' => $medicine->generic_name,
-                    'medicine_dosage' => $medicine->dosage,
-                    'medicine_category' => $category,
-                    'medicine_unit' => $medicine->unit,
-                    'requires_prescription' => (bool) $medicine->requires_prescription,
-                    'unit_price' => $unitPrice,
-                    'quantity' => $quantity,
-                    'line_total' => $lineTotal,
-                ];
+                $lineSnapshots[] = $snapshot;
             }
 
-            if ($discountType === CustomerDiscountType::SeniorPwd) {
-                $vatExemptRaw = $subtotal / (1 + self::VAT_RATE);
-                $vatExemptRounded = round($vatExemptRaw, 2);
-                $vatableSales = 0.0;
-                $vatAmount = 0.0;
-                $discountAmount = round($vatExemptRaw * self::SENIOR_PWD_DISCOUNT_RATE, 2);
-                $totalAmount = round(max(0.0, $vatExemptRounded - $discountAmount), 2);
-            } else {
-                $vatableSales = round($subtotal / (1 + self::VAT_RATE), 2);
-                $vatAmount = round($subtotal - $vatableSales, 2);
-                $discountAmount = 0.0;
-                $totalAmount = $subtotal;
-            }
-
-            if ($paymentMethod === PaymentMethod::Cash) {
-                if ($rawCashTendered !== null && $rawCashTendered !== '') {
-                    $cashTendered = round((float) $rawCashTendered, 2);
-                    if ($cashTendered < $totalAmount) {
-                        throw ValidationException::withMessages([
-                            'cash_tendered' => 'Cash tendered is less than the total amount due.',
-                        ]);
-                    }
-                } else {
-                    $cashTendered = $totalAmount;
-                }
-
-                $changeAmount = round(max(0.0, $cashTendered - $totalAmount), 2);
-            } else {
-                $cashTendered = $totalAmount;
-                $changeAmount = 0.0;
-            }
+            $totals = $this->calculateSaleTotals->execute(
+                subtotal: $subtotal,
+                discountType: $discountType,
+                paymentMethod: $paymentMethod,
+                rawCashTendered: $rawCashTendered,
+            );
 
             $transaction = Transaction::query()->create([
                 'reference_no' => $this->transactionService->generateNextReferenceNo(lock: true),
@@ -145,13 +100,13 @@ class PosService
                 'discount_type' => $discountType,
                 'payment_method' => $paymentMethod,
                 'items_count' => $itemsCount,
-                'subtotal' => $subtotal,
-                'vatable_sales' => $vatableSales,
-                'vat_amount' => $vatAmount,
-                'discount_amount' => $discountAmount,
-                'total_amount' => $totalAmount,
-                'cash_tendered' => $cashTendered,
-                'change_amount' => $changeAmount,
+                'subtotal' => $totals['subtotal'],
+                'vatable_sales' => $totals['vatable_sales'],
+                'vat_amount' => $totals['vat_amount'],
+                'discount_amount' => $totals['discount_amount'],
+                'total_amount' => $totals['total_amount'],
+                'cash_tendered' => $totals['cash_tendered'],
+                'change_amount' => $totals['change_amount'],
                 'transacted_at' => now(),
             ]);
 
