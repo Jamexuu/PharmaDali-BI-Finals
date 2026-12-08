@@ -9,6 +9,7 @@ use App\Models\MedicineBatch;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\BatchStockService;
+use App\Services\TransactionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -247,5 +248,129 @@ class TransactionTest extends TestCase
             'quantity' => 2,
             'line_total' => 90.00,
         ]);
+    }
+
+    public function test_pos_checkout_merges_duplicate_medicine_ids_in_deterministic_order(): void
+    {
+        $user = User::factory()->create();
+
+        $medA = Medicine::factory()->create(['price' => 20.00, 'stock' => 0]);
+        $medB = Medicine::factory()->create(['price' => 15.00, 'stock' => 0]);
+
+        MedicineBatch::factory()->create([
+            'medicine_id' => $medA->id,
+            'batch_number' => 'DUP-A-01',
+            'quantity' => 10,
+            'expiry_date' => now()->addMonths(6)->toDateString(),
+        ]);
+        MedicineBatch::factory()->create([
+            'medicine_id' => $medB->id,
+            'batch_number' => 'DUP-B-01',
+            'quantity' => 10,
+            'expiry_date' => now()->addMonths(6)->toDateString(),
+        ]);
+
+        app(BatchStockService::class)->syncMedicineFromBatches($medA);
+        app(BatchStockService::class)->syncMedicineFromBatches($medB);
+
+        $this->actingAs($user)
+            ->from('/pos')
+            ->post('/pos/checkout', [
+                'items' => [
+                    ['id' => $medB->id, 'quantity' => 1],
+                    ['id' => $medA->id, 'quantity' => 2],
+                    ['id' => $medB->id, 'quantity' => 3],
+                ],
+                'discount_type' => 'regular',
+                'payment_method' => 'cash',
+                'cash_tendered' => 100.00,
+            ])
+            ->assertRedirect('/pos');
+
+        $transaction = Transaction::query()->with('items')->firstOrFail();
+        $this->assertSame(6, $transaction->items_count);
+        $this->assertEquals(100.00, $transaction->subtotal);
+        $this->assertCount(2, $transaction->items);
+        $this->assertSame(8, $medA->fresh()->stock);
+        $this->assertSame(6, $medB->fresh()->stock);
+    }
+
+    public function test_transaction_summary_and_reference_sequence_handle_edge_cases(): void
+    {
+        $user = User::factory()->create();
+        $todayPrefix = sprintf('PD-%s-', now()->format('Ymd'));
+
+        // Historical transaction from 2 days ago
+        Transaction::factory()->create([
+            'reference_no' => sprintf('PD-%s-001', now()->subDays(2)->format('Ymd')),
+            'user_id' => $user->id,
+            'items_count' => 2,
+            'total_amount' => 150.00,
+            'transacted_at' => now()->subDays(2),
+        ]);
+
+        // Higher sequence inserted BEFORE a lower sequence (tests LENGTH + lexicographical ordering over id)
+        Transaction::factory()->create([
+            'reference_no' => $todayPrefix.'999',
+            'user_id' => $user->id,
+            'items_count' => 3,
+            'total_amount' => 300.00,
+            'transacted_at' => now(),
+        ]);
+
+        Transaction::factory()->create([
+            'reference_no' => $todayPrefix.'002',
+            'user_id' => $user->id,
+            'items_count' => 1,
+            'total_amount' => 100.00,
+            'transacted_at' => now(),
+        ]);
+
+        $service = app(TransactionService::class);
+
+        $this->assertSame($todayPrefix.'1000', $service->generateNextReferenceNo());
+
+        $summary = $service->getSummary();
+        $this->assertSame(3, $summary['totalTransactions']);
+        $this->assertEquals(550.00, $summary['totalRevenue']);
+        $this->assertSame(2, $summary['todayTransactions']);
+        $this->assertEquals(400.00, $summary['todayRevenue']);
+        $this->assertSame(6, $summary['totalItemsSold']);
+        $this->assertEquals(183.33, $summary['averageOrderValue']);
+    }
+
+    public function test_senior_pwd_discount_uses_deterministic_rounded_vat_exempt_base(): void
+    {
+        $user = User::factory()->create();
+        $medicine = Medicine::factory()->create([
+            'price' => 10.00,
+            'stock' => 0,
+        ]);
+        MedicineBatch::factory()->create([
+            'medicine_id' => $medicine->id,
+            'batch_number' => 'CENT-01',
+            'quantity' => 5,
+            'expiry_date' => now()->addMonths(6)->toDateString(),
+        ]);
+        app(BatchStockService::class)->syncMedicineFromBatches($medicine);
+
+        $this->actingAs($user)
+            ->from('/pos')
+            ->post('/pos/checkout', [
+                'items' => [
+                    ['id' => $medicine->id, 'quantity' => 1],
+                ],
+                'discount_type' => 'senior_pwd',
+                'payment_method' => 'cash',
+                'cash_tendered' => 10.00,
+            ])
+            ->assertRedirect('/pos');
+
+        // 10.00 / 1.12 = 8.92857... -> rounded VAT-exempt base = 8.93
+        // 20% of 8.93 = 1.786 -> 1.79; total = 8.93 - 1.79 = 7.14
+        $transaction = Transaction::query()->firstOrFail();
+        $this->assertEquals(1.79, $transaction->discount_amount);
+        $this->assertEquals(7.14, $transaction->total_amount);
+        $this->assertEquals(2.86, $transaction->change_amount);
     }
 }

@@ -37,11 +37,10 @@ class CalculateSaleTotalsAction
         $subtotal = round($subtotal, 2);
 
         if ($discountType === CustomerDiscountType::SeniorPwd) {
-            $vatExemptRaw = $subtotal / (1 + self::VAT_RATE);
-            $vatExemptRounded = round($vatExemptRaw, 2);
+            $vatExemptRounded = round($subtotal / (1 + self::VAT_RATE), 2);
             $vatableSales = 0.0;
             $vatAmount = 0.0;
-            $discountAmount = round($vatExemptRaw * self::SENIOR_PWD_DISCOUNT_RATE, 2);
+            $discountAmount = round($vatExemptRounded * self::SENIOR_PWD_DISCOUNT_RATE, 2);
             $totalAmount = round(max(0.0, $vatExemptRounded - $discountAmount), 2);
         } else {
             $vatableSales = round($subtotal / (1 + self::VAT_RATE), 2);

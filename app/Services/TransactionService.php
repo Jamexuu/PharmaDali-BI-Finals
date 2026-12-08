@@ -3,12 +3,17 @@
 namespace App\Services;
 
 use App\Models\Transaction;
+use App\Repositories\TransactionRepository;
 use App\Traits\FormatsTransactionPayload;
 use Illuminate\Support\Collection;
 
 class TransactionService
 {
     use FormatsTransactionPayload;
+
+    public function __construct(
+        private readonly TransactionRepository $transactionRepository,
+    ) {}
 
     /**
      * Fetch all recorded POS transactions with their line items, newest first.
@@ -17,14 +22,9 @@ class TransactionService
      */
     public function listTransactions(): Collection
     {
-        /** @var Collection<int, Transaction> $transactions */
-        $transactions = Transaction::query()
-            ->with('items')
-            ->orderByDesc('transacted_at')
-            ->orderByDesc('id')
-            ->get();
-
-        return $this->formatTransactionCollection($transactions);
+        return $this->formatTransactionCollection(
+            $this->transactionRepository->allWithItemsLatestFirst()
+        );
     }
 
     /**
@@ -34,14 +34,14 @@ class TransactionService
      */
     public function getSummary(): array
     {
-        $totalTransactions = Transaction::query()->count();
-        $totalRevenue = round((float) Transaction::query()->sum('total_amount'), 2);
-        $totalItemsSold = (int) Transaction::query()->sum('items_count');
+        $now = now();
+        $metrics = $this->transactionRepository->getSummaryMetrics(
+            $now->copy()->startOfDay(),
+            $now->copy()->endOfDay(),
+        );
 
-        $todayQuery = Transaction::query()->whereDate('transacted_at', now()->toDateString());
-        $todayTransactions = (clone $todayQuery)->count();
-        $todayRevenue = round((float) (clone $todayQuery)->sum('total_amount'), 2);
-
+        $totalTransactions = $metrics['total_transactions'];
+        $totalRevenue = $metrics['total_revenue'];
         $averageOrderValue = $totalTransactions > 0
             ? round($totalRevenue / $totalTransactions, 2)
             : 0.0;
@@ -49,10 +49,10 @@ class TransactionService
         return [
             'totalTransactions' => $totalTransactions,
             'totalRevenue' => $totalRevenue,
-            'todayTransactions' => $todayTransactions,
-            'todayRevenue' => $todayRevenue,
+            'todayTransactions' => $metrics['today_transactions'],
+            'todayRevenue' => $metrics['today_revenue'],
             'averageOrderValue' => $averageOrderValue,
-            'totalItemsSold' => $totalItemsSold,
+            'totalItemsSold' => $metrics['total_items_sold'],
         ];
     }
 
@@ -62,19 +62,10 @@ class TransactionService
     public function generateNextReferenceNo(bool $lock = false): string
     {
         $prefix = sprintf('PD-%s-', now()->format('Ymd'));
-
-        $query = Transaction::query()
-            ->where('reference_no', 'like', $prefix.'%')
-            ->orderByDesc('id');
-
-        if ($lock) {
-            $query->lockForUpdate();
-        }
-
-        $latestRef = $query->value('reference_no');
+        $latestRef = $this->transactionRepository->latestReferenceNoForPrefix($prefix, $lock);
         $nextSequence = 1;
 
-        if (is_string($latestRef) && str_starts_with($latestRef, $prefix)) {
+        if ($latestRef !== null && str_starts_with($latestRef, $prefix)) {
             $suffix = substr($latestRef, strlen($prefix));
             if (ctype_digit($suffix)) {
                 $nextSequence = ((int) $suffix) + 1;
