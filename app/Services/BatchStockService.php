@@ -2,29 +2,29 @@
 
 namespace App\Services;
 
+use App\Actions\Inventory\DeductFefoStockAction;
+use App\Actions\Inventory\SyncMedicineStockAction;
 use App\Enums\StockAdjustmentType;
 use App\Models\Medicine;
 use App\Models\MedicineBatch;
+use App\Repositories\MedicineBatchRepository;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class BatchStockService
 {
+    public function __construct(
+        private readonly MedicineBatchRepository $batchRepository,
+        private readonly SyncMedicineStockAction $syncMedicineStock,
+        private readonly DeductFefoStockAction $deductFefoStock,
+    ) {}
+
     /**
      * Recalculate a medicine's total stock and nearest active expiry date from its batches.
      */
     public function syncMedicineFromBatches(Medicine $medicine): void
     {
-        $batches = $medicine->batches()->get();
-
-        $totalStock = (int) $batches->sum('quantity');
-        $nearestActiveBatch = $batches->first(fn (MedicineBatch $batch) => $batch->quantity > 0);
-        $fallbackBatch = $batches->first();
-
-        $medicine->forceFill([
-            'stock' => $totalStock,
-            'expiry_date' => $nearestActiveBatch?->expiry_date ?? $fallbackBatch?->expiry_date ?? $medicine->expiry_date,
-        ])->save();
+        $this->syncMedicineStock->execute($medicine);
     }
 
     /**
@@ -34,44 +34,7 @@ class BatchStockService
      */
     public function deductFefo(Medicine $medicine, int $quantity, string $errorField = 'quantity'): void
     {
-        $batches = $medicine->batches()
-            ->where('quantity', '>', 0)
-            ->lockForUpdate()
-            ->get();
-
-        if ($batches->isEmpty()) {
-            if ($quantity > $medicine->stock) {
-                throw ValidationException::withMessages([
-                    $errorField => "Insufficient stock for {$medicine->name}. Only {$medicine->stock} remaining.",
-                ]);
-            }
-
-            $medicine->decrement('stock', $quantity);
-
-            return;
-        }
-
-        $available = (int) $batches->sum('quantity');
-
-        if ($quantity > $available) {
-            throw ValidationException::withMessages([
-                $errorField => "Insufficient stock for {$medicine->name}. Only {$available} remaining.",
-            ]);
-        }
-
-        $remaining = $quantity;
-
-        foreach ($batches as $batch) {
-            if ($remaining <= 0) {
-                break;
-            }
-
-            $deduct = min($remaining, (int) $batch->quantity);
-            $batch->decrement('quantity', $deduct);
-            $remaining -= $deduct;
-        }
-
-        $this->syncMedicineFromBatches($medicine);
+        $this->deductFefoStock->execute($medicine, $quantity, $errorField);
     }
 
     /**
@@ -82,14 +45,14 @@ class BatchStockService
     public function addBatch(Medicine $medicine, array $data): MedicineBatch
     {
         return DB::transaction(function () use ($medicine, $data): MedicineBatch {
-            $batch = $medicine->batches()->create([
+            $batch = $this->batchRepository->create($medicine, [
                 'batch_number' => $data['batch_number'],
                 'quantity' => (int) $data['quantity'],
                 'expiry_date' => $data['expiry_date'],
                 'received_at' => $data['received_at'] ?? now()->toDateString(),
             ]);
 
-            $this->syncMedicineFromBatches($medicine);
+            $this->syncMedicineStock->execute($medicine);
 
             return $batch;
         });
@@ -112,7 +75,7 @@ class BatchStockService
                 'received_at' => $data['received_at'] ?? $batch->received_at,
             ]);
 
-            $this->syncMedicineFromBatches($medicine);
+            $this->syncMedicineStock->execute($medicine);
 
             return $batch;
         });
@@ -128,7 +91,7 @@ class BatchStockService
 
         DB::transaction(function () use ($medicine, $batch): void {
             $batch->delete();
-            $this->syncMedicineFromBatches($medicine);
+            $this->syncMedicineStock->execute($medicine);
         });
 
         return $batchNumber;
@@ -159,8 +122,7 @@ class BatchStockService
     private function processStockOut(Medicine $medicine, int $quantity, ?int $batchId): string
     {
         if ($batchId !== null) {
-            /** @var MedicineBatch $batch */
-            $batch = $medicine->batches()->whereKey($batchId)->lockForUpdate()->firstOrFail();
+            $batch = $this->batchRepository->findForMedicineForUpdate($medicine, $batchId);
 
             if ($quantity > $batch->quantity) {
                 throw ValidationException::withMessages([
@@ -168,13 +130,13 @@ class BatchStockService
                 ]);
             }
 
-            $batch->decrement('quantity', $quantity);
-            $this->syncMedicineFromBatches($medicine);
+            $this->batchRepository->decrementQuantity($batch, $quantity);
+            $this->syncMedicineStock->execute($medicine);
 
             return "Deducted {$quantity} {$medicine->unit}(s) from batch {$batch->batch_number} of {$medicine->name}.";
         }
 
-        $this->deductFefo($medicine, $quantity, 'quantity');
+        $this->deductFefoStock->execute($medicine, $quantity, 'quantity');
 
         return "Deducted {$quantity} {$medicine->unit}(s) from {$medicine->name} (FEFO).";
     }
@@ -185,22 +147,21 @@ class BatchStockService
     private function processStockIn(Medicine $medicine, int $quantity, ?int $batchId, array $data): string
     {
         if ($batchId !== null) {
-            /** @var MedicineBatch $batch */
-            $batch = $medicine->batches()->whereKey($batchId)->lockForUpdate()->firstOrFail();
-            $batch->increment('quantity', $quantity);
-            $this->syncMedicineFromBatches($medicine);
+            $batch = $this->batchRepository->findForMedicineForUpdate($medicine, $batchId);
+            $this->batchRepository->incrementQuantity($batch, $quantity);
+            $this->syncMedicineStock->execute($medicine);
 
             return "Added {$quantity} {$medicine->unit}(s) to batch {$batch->batch_number} of {$medicine->name}.";
         }
 
         if (! empty($data['batch_number'])) {
-            $medicine->batches()->create([
+            $this->batchRepository->create($medicine, [
                 'batch_number' => $data['batch_number'],
                 'quantity' => $quantity,
                 'expiry_date' => $data['expiry_date'],
                 'received_at' => now()->toDateString(),
             ]);
-            $this->syncMedicineFromBatches($medicine);
+            $this->syncMedicineStock->execute($medicine);
 
             return "Added new batch {$data['batch_number']} ({$quantity} {$medicine->unit}s) to {$medicine->name}.";
         }
@@ -208,8 +169,8 @@ class BatchStockService
         /** @var MedicineBatch|null $latestBatch */
         $latestBatch = $medicine->batches()->reorder('expiry_date', 'desc')->lockForUpdate()->first();
         if ($latestBatch) {
-            $latestBatch->increment('quantity', $quantity);
-            $this->syncMedicineFromBatches($medicine);
+            $this->batchRepository->incrementQuantity($latestBatch, $quantity);
+            $this->syncMedicineStock->execute($medicine);
         } else {
             $medicine->increment('stock', $quantity);
         }

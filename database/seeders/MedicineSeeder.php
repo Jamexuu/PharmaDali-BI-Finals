@@ -2,15 +2,19 @@
 
 namespace Database\Seeders;
 
-use App\Models\Medicine;
-use App\Services\BatchStockService;
+use App\Actions\Inventory\SyncMedicineStockAction;
+use App\Repositories\MedicineBatchRepository;
+use App\Repositories\MedicineRepository;
 use Illuminate\Database\Seeder;
 
 class MedicineSeeder extends Seeder
 {
     public function __construct(
-        private readonly BatchStockService $batchStockService,
+        private readonly MedicineRepository $medicineRepository,
+        private readonly MedicineBatchRepository $batchRepository,
+        private readonly SyncMedicineStockAction $syncMedicineStock,
     ) {}
+
     /**
      * Seed initial PharmaDali medicine inventory with multi-batch expiry lots.
      */
@@ -285,8 +289,8 @@ class MedicineSeeder extends Seeder
             $batches = $entry['batches'];
             unset($entry['batches']);
 
-            $medicine = Medicine::updateOrCreate(
-                ['sku' => $entry['sku']],
+            $medicine = $this->medicineRepository->updateOrCreateBySku(
+                $entry['sku'],
                 array_merge($entry, [
                     'stock' => 0,
                     'expiry_date' => $batches[0]['expiry_date'],
@@ -294,13 +298,12 @@ class MedicineSeeder extends Seeder
             );
 
             // Replace placeholder auto-backfilled batch if present
-            $medicine->batches()
-                ->where('batch_number', sprintf('%s-B01', $medicine->sku))
-                ->delete();
+            $this->batchRepository->deleteByBatchNumber($medicine, sprintf('%s-B01', $medicine->sku));
 
             foreach ($batches as $batch) {
-                $medicine->batches()->updateOrCreate(
-                    ['batch_number' => $batch['batch_number']],
+                $this->batchRepository->updateOrCreateByNumber(
+                    $medicine,
+                    $batch['batch_number'],
                     [
                         'quantity' => $batch['quantity'],
                         'expiry_date' => $batch['expiry_date'],
@@ -309,7 +312,7 @@ class MedicineSeeder extends Seeder
                 );
             }
 
-            $this->batchStockService->syncMedicineFromBatches($medicine);
+            $this->syncMedicineStock->execute($medicine);
         }
     }
 }
