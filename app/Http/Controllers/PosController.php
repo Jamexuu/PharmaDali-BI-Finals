@@ -34,6 +34,8 @@ class PosController extends Controller
 
         $transaction = $this->posService->checkout($cashier, $request->validated());
 
-        return back()->with('completedSale', $this->transactionService->formatForFrontend($transaction));
+        return $this->successResponse(
+            flash: ['completedSale' => $this->transactionService->formatForFrontend($transaction)],
+        );
     }
 }
