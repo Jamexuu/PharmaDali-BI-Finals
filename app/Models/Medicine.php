@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\MedicineCategory;
+use Database\Factories\MedicineFactory;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -26,7 +27,7 @@ use Illuminate\Support\Carbon;
  */
 class Medicine extends Model
 {
-    /** @use HasFactory<\Database\Factories\MedicineFactory> */
+    /** @use HasFactory<MedicineFactory> */
     use HasFactory;
 
     /**

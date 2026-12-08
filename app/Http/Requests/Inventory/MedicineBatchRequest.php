@@ -2,7 +2,10 @@
 
 namespace App\Http\Requests\Inventory;
 
+use App\Models\Medicine;
+use App\Models\MedicineBatch;
 use App\Traits\NormalizesRequestInputs;
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -21,13 +24,13 @@ class MedicineBatchRequest extends FormRequest
     }
 
     /**
-     * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
+     * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
-        /** @var \App\Models\Medicine $medicine */
+        /** @var Medicine $medicine */
         $medicine = $this->route('medicine');
-        /** @var \App\Models\MedicineBatch|null $batch */
+        /** @var MedicineBatch|null $batch */
         $batch = $this->route('batch');
 
         return [
