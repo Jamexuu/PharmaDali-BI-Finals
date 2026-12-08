@@ -25,14 +25,29 @@ class DummyPharmacyDataSeederTest extends TestCase
         /** @var array{medicines: list<array<string, mixed>>, transactions: list<array<string, mixed>>} $payload */
         $payload = json_decode((string) file_get_contents($jsonPath), true, 512, JSON_THROW_ON_ERROR);
         $this->assertCount(24, $payload['medicines']);
-        $this->assertCount(72, $payload['transactions']);
+        $this->assertCount(200, $payload['transactions']);
 
         $this->seed(DatabaseSeeder::class);
 
         // 18 base medicines from MedicineSeeder + 24 from dummy JSON = 42 total
         $this->assertDatabaseCount('medicines', 42);
-        $this->assertDatabaseCount('transactions', 72);
-        $this->assertDatabaseCount('transaction_items', 180);
+        $this->assertDatabaseCount('transactions', 200);
+        $this->assertDatabaseCount('transaction_items', 491);
+
+        // Verify all 12 months of 2026 (Jan–Dec) are represented
+        $seededMonths = Transaction::query()
+            ->pluck('transacted_at')
+            ->map(fn ($date) => $date->format('Y-m'))
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        $this->assertSame([
+            '2026-01', '2026-02', '2026-03', '2026-04',
+            '2026-05', '2026-06', '2026-07', '2026-08',
+            '2026-09', '2026-10', '2026-11', '2026-12',
+        ], $seededMonths);
 
         // Verify synced stock & nearest expiry date for every seeded medicine
         foreach (Medicine::query()->with('batches')->get() as $medicine) {
@@ -78,8 +93,8 @@ class DummyPharmacyDataSeederTest extends TestCase
 
         $this->assertDatabaseCount('medicines', 42);
         $this->assertDatabaseCount('medicine_batches', $batchCountBeforeReseed);
-        $this->assertDatabaseCount('transactions', 72);
-        $this->assertDatabaseCount('transaction_items', 180);
+        $this->assertDatabaseCount('transactions', 200);
+        $this->assertDatabaseCount('transaction_items', 491);
     }
 
     public function test_dummy_pharmacy_data_seeder_can_run_standalone(): void
@@ -87,7 +102,7 @@ class DummyPharmacyDataSeederTest extends TestCase
         $this->seed(DummyPharmacyDataSeeder::class);
 
         $this->assertDatabaseCount('medicines', 42);
-        $this->assertDatabaseCount('transactions', 72);
-        $this->assertSame(180, TransactionItem::query()->count());
+        $this->assertDatabaseCount('transactions', 200);
+        $this->assertSame(491, TransactionItem::query()->count());
     }
 }
